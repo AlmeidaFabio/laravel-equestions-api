@@ -1,0 +1,67 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Edital;
+use Illuminate\Http\Request;
+
+class EditalController extends Controller
+{
+    public function index()
+    {
+        return response()->json(Edital::all());
+    }
+
+    public function show($id)
+    {
+        $edital = Edital::findOrFail($id);
+        return response()->json($edital);
+    }
+
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+        ]);
+        $edital = Edital::create($validated);
+        return response()->json($edital, 201);
+    }
+
+    public function update(Request $request, $id)
+    {
+        $edital = Edital::findOrFail($id);
+        $validated = $request->validate([
+            'title' => 'required|string|max:255',
+        ]);
+        $edital->update($validated);
+        return response()->json($edital);
+    }
+
+    public function destroy($id)
+    {
+        $edital = Edital::findOrFail($id);
+        $edital->delete();
+        return response()->json(null, 204);
+    }
+
+    public function subjects($id)
+    {
+        $edital = Edital::findOrFail($id);
+        $subjects = $edital->questions()->pluck('subject')->unique()->values();
+        return response()->json($subjects);
+    }
+
+    public function questions($id)
+    {
+        $edital = \App\Models\Edital::findOrFail($id);
+        $questions = $edital->questions()->with('options')->get();
+        return response()->json($questions);
+    }
+
+    public function questionsBySubject($id, $subject)
+    {
+        $edital = \App\Models\Edital::findOrFail($id);
+        $questions = $edital->questions()->where('subject', $subject)->with('options')->get();
+        return response()->json($questions);
+    }
+} 
