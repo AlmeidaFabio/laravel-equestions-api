@@ -27,4 +27,26 @@ class Question extends Model
     {
         return $this->belongsToMany(Edital::class, 'edital_question');
     }
+
+    /**
+     * Dados seguros para listagens públicas: sem gabarito e sem explicação.
+     *
+     * @return array<string, mixed>
+     */
+    public function toPublicArray(): array
+    {
+        return [
+            'id' => $this->id,
+            'question' => $this->question,
+            'topic' => $this->topic,
+            'subject' => $this->subject,
+            'options' => $this->options
+                ->map(fn (Option $option) => [
+                    'id' => $option->id,
+                    'text' => $option->text,
+                ])
+                ->values()
+                ->all(),
+        ];
+    }
 }

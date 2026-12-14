@@ -1,7 +1,0 @@
-[30-Jun-2025 01:55:54 UTC] PHP Fatal error:  Trait "Laravel\Sanctum\HasApiTokens" not found in /home2/petisq20/public_html/api/app/Models/User.php on line 11
-[30-Jun-2025 01:57:36 UTC] PHP Fatal error:  Trait "Laravel\Sanctum\HasApiTokens" not found in /home2/petisq20/public_html/api/app/Models/User.php on line 11
-[30-Jun-2025 02:22:39 UTC] PHP Fatal error:  Trait "Laravel\Sanctum\HasApiTokens" not found in /home2/petisq20/public_html/api/app/Models/User.php on line 11
-[30-Jun-2025 02:22:39 UTC] PHP Fatal error:  Trait "Laravel\Sanctum\HasApiTokens" not found in /home2/petisq20/public_html/api/app/Models/User.php on line 11
-[30-Jun-2025 10:15:24 UTC] PHP Fatal error:  Trait "Laravel\Sanctum\HasApiTokens" not found in /home2/petisq20/public_html/api/app/Models/User.php on line 11
-[30-Jun-2025 10:18:16 UTC] PHP Fatal error:  Trait "Laravel\Sanctum\HasApiTokens" not found in /home2/petisq20/public_html/api/app/Models/User.php on line 11
-[30-Jun-2025 10:24:38 UTC] PHP Fatal error:  Trait "Laravel\Sanctum\HasApiTokens" not found in /home2/petisq20/public_html/api/app/Models/User.php on line 11

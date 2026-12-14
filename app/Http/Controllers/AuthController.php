@@ -5,10 +5,12 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class AuthController extends Controller
 {
@@ -46,21 +48,13 @@ class AuthController extends Controller
 
             Log::info('User created successfully', ['user_id' => $user->id]);
 
-            // Envia o email de verificação
-            $user->sendEmailVerificationNotification();
-
-            Log::info('Verification email sent', ['user_id' => $user->id]);
-
-            // Cria um token Sanctum para o novo usuário
             $token = $user->createToken('api-token')->plainTextToken;
-
-            Log::info('Token created successfully', ['user_id' => $user->id]);
 
             return response()->json([
                 'success' => true,
-                'message' => 'User registered successfully. Please check your email to verify your account.',
+                'message' => 'User registered successfully.',
                 'user' => $user,
-                'token' => $token
+                'token' => $token,
             ], 201);
             
         } catch (\Exception $e) {
@@ -103,15 +97,6 @@ class AuthController extends Controller
             ]);
         }
 
-        // Verifica se o email foi verificado
-        if (!$user->email_verified_at) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Please verify your email address before logging in.',
-                'email_verification_required' => true
-            ], 403);
-        }
-
         // Revoga tokens antigos (opcional)
         $user->tokens()->delete();
 
@@ -131,10 +116,13 @@ class AuthController extends Controller
      */
     public function logout(Request $request)
     {
-        Auth::logout();
+        // As rotas /api usam tokens Bearer, sem sessão. Revogar o token atual
+        // garante que ele não continue válido depois do logout.
+        $token = $request->user()?->currentAccessToken();
 
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
 
         return response()->json([
             'success' => true,
@@ -150,6 +138,25 @@ class AuthController extends Controller
         return response()->json([
             'success' => true,
             'user' => $request->user()
+        ]);
+    }
+
+    /**
+     * Exclui a conta do usuário autenticado e todos os seus simulados/tokens.
+     */
+    public function destroy(Request $request)
+    {
+        $user = $request->user();
+
+        DB::transaction(function () use ($user) {
+            $user->tokens()->delete();
+            $user->quizzes()->delete();
+            $user->delete();
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Conta excluída com sucesso.',
         ]);
     }
 
@@ -184,14 +191,6 @@ class AuthController extends Controller
         if (Auth::attempt($credentials, $request->boolean('remember'))) {
             $user = Auth::user();
             
-            // Verifica se o email foi verificado
-            if (!$user->email_verified_at) {
-                Auth::logout();
-                return back()->withErrors([
-                    'email' => 'Você precisa verificar seu email antes de fazer login. Verifique sua caixa de entrada.',
-                ])->withInput($request->only('email'));
-            }
-
             $request->session()->regenerate();
 
             return redirect()->intended('/');
@@ -230,11 +229,10 @@ class AuthController extends Controller
                 'role' => 'user', // Definindo role padrão explicitamente
             ]);
 
-            // Envia o email de verificação
-            $user->sendEmailVerificationNotification();
+            Auth::login($user);
+            $request->session()->regenerate();
 
-            // Não faz login automaticamente, redireciona para página de verificação
-            return redirect()->route('verification.notice')->with('email', $user->email);
+            return redirect()->intended('/');
         } catch (\Exception $e) {
             // Log do erro para debug
             Log::error('Erro ao criar usuário: ' . $e->getMessage());

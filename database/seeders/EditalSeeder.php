@@ -2,9 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Models\Edital;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Carbon;
 
 class EditalSeeder extends Seeder
 {
@@ -13,27 +12,13 @@ class EditalSeeder extends Seeder
      */
     public function run(): void
     {
-        DB::table('editais')->insert([
-            [
-                'title' => 'CNU 2025 - BLOCO 01',
-                'created_at' => Carbon::now(),
-                'updated_at' => Carbon::now(),
-            ],
-            [
-                'title' => 'CNU 2025 - BLOCO 02',
-                'created_at' => Carbon::now(),
-                'updated_at' => Carbon::now(),
-            ],
-            [
-                'title' => 'CNU 2025 - BLOCO 03',
-                'created_at' => Carbon::now(),
-                'updated_at' => Carbon::now(),
-            ],
-            [
-                'title' => 'CNU 2025 - BLOCO 04',
-                'created_at' => Carbon::now(),
-                'updated_at' => Carbon::now(),
-            ]
-        ]);
+        foreach ([
+            'CNU 2025 - BLOCO 01',
+            'CNU 2025 - BLOCO 02',
+            'CNU 2025 - BLOCO 03',
+            'CNU 2025 - BLOCO 04',
+        ] as $title) {
+            Edital::firstOrCreate(['title' => $title]);
+        }
     }
-} 
+}

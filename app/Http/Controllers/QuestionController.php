@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Question;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 
 class QuestionController extends Controller
 {
@@ -18,7 +19,11 @@ class QuestionController extends Controller
             $query->where('subject', 'like', '%' . $request->subject . '%');
         }
 
-        $questions = $query->orderBy('created_at', 'desc')->get();
+        $perPage = min(max($request->integer('per_page', 20), 1), 100);
+        $questions = $query->orderBy('created_at', 'desc')
+            ->paginate($perPage)
+            ->through(fn (Question $question) => $question->toPublicArray());
+
         return response()->json($questions);
     }
 
@@ -126,7 +131,62 @@ class QuestionController extends Controller
 
     public function bySubject($subject)
     {
-        $questions = \App\Models\Question::where('subject', $subject)->with('options')->get();
+        $perPage = min(max(request()->integer('per_page', 20), 1), 100);
+        $questions = Question::where('subject', $subject)
+            ->with('options')
+            ->paginate($perPage)
+            ->through(fn (Question $question) => $question->toPublicArray());
+
         return response()->json($questions);
+    }
+
+    /**
+     * Lista as disciplinas disponíveis para o seletor de assuntos.
+     */
+    public function subjects()
+    {
+        $subjects = Question::query()
+            ->select('subject')
+            ->distinct()
+            ->orderBy('subject')
+            ->pluck('subject')
+            ->values();
+
+        return response()->json($subjects);
+    }
+
+    /**
+     * Confere uma alternativa escolhida e devolve o feedback da questão.
+     * A nota oficial continua sendo calculada apenas no momento de salvar o simulado.
+     */
+    public function check(Request $request, Question $question)
+    {
+        $validated = $request->validate([
+            'optionId' => ['required', 'integer'],
+        ]);
+
+        $question->loadMissing('options');
+        $selected = $question->options->firstWhere('id', (int) $validated['optionId']);
+
+        if (! $selected) {
+            throw ValidationException::withMessages([
+                'optionId' => ['A alternativa não pertence a esta questão.'],
+            ]);
+        }
+
+        $correct = $question->options->firstWhere('is_correct', true);
+
+        if (! $correct) {
+            throw ValidationException::withMessages([
+                'optionId' => ['Esta questão está sem gabarito cadastrado.'],
+            ]);
+        }
+
+        return response()->json([
+            'correct' => (bool) $selected->is_correct,
+            'correctOptionId' => $correct->id,
+            'correctAnswer' => $correct->text,
+            'explanation' => $question->explanation,
+        ]);
     }
 }

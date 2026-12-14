@@ -8,11 +8,11 @@ use Tests\TestCase;
 class ExampleTest extends TestCase
 {
     /**
-     * A basic test example.
+     * The application health endpoint should respond successfully.
      */
-    public function test_the_application_returns_a_successful_response(): void
+    public function test_the_application_health_endpoint_returns_a_successful_response(): void
     {
-        $response = $this->get('/');
+        $response = $this->get('/up');
 
         $response->assertStatus(200);
     }

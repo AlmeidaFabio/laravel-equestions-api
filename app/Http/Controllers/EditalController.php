@@ -47,21 +47,32 @@ class EditalController extends Controller
     public function subjects($id)
     {
         $edital = Edital::findOrFail($id);
-        $subjects = $edital->questions()->pluck('subject')->unique()->values();
+        $subjects = $edital->questions()->pluck('subject')->unique()->sort()->values();
         return response()->json($subjects);
     }
 
-    public function questions($id)
+    public function questions(Request $request, $id)
     {
         $edital = \App\Models\Edital::findOrFail($id);
-        $questions = $edital->questions()->with('options')->get();
+        $perPage = min(max($request->integer('per_page', 20), 1), 100);
+        $questions = $edital->questions()
+            ->with('options')
+            ->paginate($perPage)
+            ->through(fn (\App\Models\Question $question) => $question->toPublicArray());
+
         return response()->json($questions);
     }
 
-    public function questionsBySubject($id, $subject)
+    public function questionsBySubject(Request $request, $id, $subject)
     {
         $edital = \App\Models\Edital::findOrFail($id);
-        $questions = $edital->questions()->where('subject', $subject)->with('options')->get();
+        $perPage = min(max($request->integer('per_page', 20), 1), 100);
+        $questions = $edital->questions()
+            ->where('subject', $subject)
+            ->with('options')
+            ->paginate($perPage)
+            ->through(fn (\App\Models\Question $question) => $question->toPublicArray());
+
         return response()->json($questions);
     }
 } 

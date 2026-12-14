@@ -1,61 +1,94 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Edital em Questão — API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+API REST em Laravel 12 para o frontend Next.js do Edital em Questão.
 
-## About Laravel
+## Requisitos
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+- PHP 8.2 ou superior;
+- Composer 2;
+- MySQL (produção) ou SQLite (desenvolvimento/testes);
+- extensão `pdo_sqlite` para os testes automatizados.
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+## Instalação
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+```bash
+composer install
+cp .env.example .env
+php artisan key:generate
+```
 
-## Learning Laravel
+Configure o banco no `.env`. Para MySQL:
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
+```env
+DB_CONNECTION=mysql
+DB_HOST=127.0.0.1
+DB_PORT=3306
+DB_DATABASE=edital_em_questao
+DB_USERNAME=seu_usuario
+DB_PASSWORD=sua_senha
+```
 
-You may also try the [Laravel Bootcamp](https://bootcamp.laravel.com), where you will be guided through building a modern Laravel application from scratch.
+Depois:
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+```bash
+php artisan migrate --seed
+php artisan serve
+```
 
-## Laravel Sponsors
+O seed cria os editais e pergunta interativamente quais deles devem receber as questões de exemplo.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+A URL padrão da API é `http://localhost:8000`. O frontend espera a base em `NEXT_PUBLIC_API_URL`, por exemplo `http://localhost:8000/api`.
 
-### Premium Partners
+## Autenticação
 
-- **[Vehikl](https://vehikl.com/)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel/)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development/)**
-- **[Active Logic](https://activelogic.com)**
+A API usa tokens Bearer do Laravel Sanctum.
 
-## Contributing
+- `POST /api/auth/register` cria a conta e retorna um token imediatamente.
+- `POST /api/auth/login` retorna um token.
+- `POST /api/auth/logout` revoga o token atual.
+- `DELETE /api/account` exclui a conta autenticada, seus simulados e seus tokens.
+- Não há verificação de e-mail nem recuperação de senha.
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+## Endpoints principais
 
-## Code of Conduct
+| Método | Rota | Descrição |
+| --- | --- | --- |
+| GET | `/api/subjects` | Disciplinas disponíveis |
+| GET | `/api/editais` | Editais |
+| GET | `/api/editais/{id}/subjects` | Disciplinas de um edital |
+| GET | `/api/questions` | Questões paginadas, sem gabarito |
+| POST | `/api/quizzes/start` | Seleciona questões no servidor |
+| POST | `/api/questions/{id}/check` | Confere uma alternativa |
+| GET | `/api/quizzes` | Histórico do usuário |
+| POST | `/api/quizzes` | Salva simulado e calcula a nota |
+| DELETE | `/api/quizzes/{clientId}` | Remove um simulado |
+| GET | `/api/stats` | Estatísticas do usuário |
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+As listagens públicas são paginadas com `per_page` (máximo 100) e aplicam rate limiting.
 
-## Security Vulnerabilities
+O simulado é enviado com `questionIds` e uma lista de IDs de alternativas escolhidas, na mesma ordem. O servidor monta o snapshot, calcula a nota, a pontuação e os assuntos. Registros antigos com respostas em texto continuam compatíveis para leitura e estatísticas.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+## Testes e verificações
 
-## License
+```bash
+php -d extension=pdo_sqlite -d extension=sqlite3 vendor/bin/phpunit
+composer lint
+composer audit
+```
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+Com as extensões SQLite habilitadas no PHP, `php artisan test` também funciona. Os testes usam SQLite em memória e não dependem do banco de produção.
+
+## Deploy e segurança
+
+O backend não deve ser publicado com `APP_DEBUG=true`, credenciais de exemplo ou o `.env` de desenvolvimento. Antes de publicar, revise o checklist em [DEPLOYMENT.md](https://github.com/AlmeidaFabio/Next-e-questions/blob/main/DEPLOYMENT.md) no repositório do frontend.
+
+Comandos operacionais úteis:
+
+```bash
+php artisan migrate --force
+php artisan auth:revoke-all-tokens --force
+```
+
+## Repositório
+
+Este backend é um repositório Git separado do frontend e fica aninhado em `server/e-questions-api` no ambiente local.
