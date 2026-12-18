@@ -23,3 +23,6 @@ error_log
 /.nova
 /.vscode
 /.zed
+
+# local documentation (not for remote)
+/docs/
