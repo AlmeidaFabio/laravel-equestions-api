@@ -9,12 +9,14 @@ class EditalController extends Controller
 {
     public function index()
     {
-        return response()->json(Edital::all());
+        return response()->json(
+            Edital::withCount('questions')->orderBy('title')->get()
+        );
     }
 
     public function show($id)
     {
-        $edital = Edital::findOrFail($id);
+        $edital = Edital::withCount('questions')->findOrFail($id);
         return response()->json($edital);
     }
 
@@ -22,9 +24,10 @@ class EditalController extends Controller
     {
         $validated = $request->validate([
             'title' => 'required|string|max:255',
+            'description' => 'nullable|string|max:2000',
         ]);
         $edital = Edital::create($validated);
-        return response()->json($edital, 201);
+        return response()->json($edital->loadCount('questions'), 201);
     }
 
     public function update(Request $request, $id)
@@ -32,9 +35,10 @@ class EditalController extends Controller
         $edital = Edital::findOrFail($id);
         $validated = $request->validate([
             'title' => 'required|string|max:255',
+            'description' => 'nullable|string|max:2000',
         ]);
         $edital->update($validated);
-        return response()->json($edital);
+        return response()->json($edital->loadCount('questions'));
     }
 
     public function destroy($id)

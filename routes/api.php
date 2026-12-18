@@ -6,6 +6,8 @@ use App\Http\Controllers\QuestionController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\EditalController;
 use App\Http\Controllers\QuizController;
+use App\Http\Controllers\AdminQuestionController;
+use App\Http\Controllers\AdminQuestionImportController;
 
 // Rotas públicas da API
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
@@ -50,6 +52,18 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('editais', [EditalController::class, 'store'])->middleware('role:admin,moderator');
     Route::put('editais/{id}', [EditalController::class, 'update'])->middleware('role:admin,moderator');
     Route::delete('editais/{id}', [EditalController::class, 'destroy'])->middleware('role:admin');
+
+    // Área administrativa: leitura completa das questões (inclui gabarito e explicação).
+    Route::middleware('role:admin,moderator')->prefix('admin')->group(function () {
+        Route::get('questions', [AdminQuestionController::class, 'index']);
+        Route::get('questions/{question}', [AdminQuestionController::class, 'show']);
+    });
+
+    // Importação em lote: somente administradores.
+    Route::middleware('role:admin')->prefix('admin/questions/import')->group(function () {
+        Route::post('preview', [AdminQuestionImportController::class, 'preview']);
+        Route::post('/', [AdminQuestionImportController::class, 'import']);
+    });
 });
 
 // Rota de teste (pública)

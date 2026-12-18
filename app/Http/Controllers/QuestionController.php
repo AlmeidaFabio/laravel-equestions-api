@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Question;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class QuestionController extends Controller
@@ -40,29 +41,26 @@ class QuestionController extends Controller
      */
     public function store(Request $request)
     {
-        $validated = $request->validate([
-            'question' => 'required|string',
-            'answer' => 'required|string',
-            'topic' => 'required|string',
-            'subject' => 'required|string',
-            'explanation' => 'required|string',
-            'options' => 'required|array|min:2',
-            'options.*.text' => 'required|string',
-            'options.*.is_correct' => 'required|boolean',
-            'edital_ids' => 'required|array|min:1',
-            'edital_ids.*' => 'integer|exists:editais,id',
-        ]);
+        $validated = $this->validateQuestionData($request, true);
+        $options = $this->normalizeOptions($validated['options']);
+        $this->assertExactlyOneCorrectOption($options);
 
-        $questionData = $validated;
-        unset($questionData['options'], $questionData['edital_ids']);
-        $question = Question::create($questionData);
+        $question = DB::transaction(function () use ($validated, $options) {
+            $questionData = $this->questionFields($validated);
+            $questionData['answer'] = $this->correctAnswerText($options);
 
-        // Associar editais
-        $question->editais()->sync($validated['edital_ids']);
+            $question = Question::create($questionData);
+            $question->editais()->sync($validated['edital_ids']);
 
-        foreach ($validated['options'] as $option) {
-            $question->options()->create($option);
-        }
+            foreach ($options as $option) {
+                $question->options()->create([
+                    'text' => $option['text'],
+                    'is_correct' => $option['is_correct'],
+                ]);
+            }
+
+            return $question;
+        });
 
         return response()->json($question->load('options', 'editais'), 201);
     }
@@ -88,36 +86,179 @@ class QuestionController extends Controller
      */
     public function update(Request $request, Question $question)
     {
-        $validated = $request->validate([
-            'question' => 'string',
-            'answer' => 'string',
-            'topic' => 'string',
-            'subject' => 'string',
-            'explanation' => 'string',
-            'options' => 'array|min:2',
-            'options.*.text' => 'string',
-            'options.*.is_correct' => 'boolean',
-            'edital_ids' => 'array',
-            'edital_ids.*' => 'integer|exists:editais,id',
-        ]);
+        $validated = $this->validateQuestionData($request, false);
+        $options = isset($validated['options'])
+            ? $this->normalizeOptions($validated['options'])
+            : null;
 
-        $questionData = $validated;
-        unset($questionData['options'], $questionData['edital_ids']);
-        $question->update($questionData);
-
-        // Atualizar editais se enviados
-        if (isset($validated['edital_ids'])) {
-            $question->editais()->sync($validated['edital_ids']);
+        if ($options !== null) {
+            $this->assertExactlyOneCorrectOption($options);
         }
 
-        if (isset($validated['options'])) {
-            $question->options()->delete();
-            foreach ($validated['options'] as $option) {
-                $question->options()->create($option);
+        DB::transaction(function () use ($question, $validated, $options) {
+            $questionData = $this->questionFields($validated);
+
+            if ($options !== null) {
+                $questionData['answer'] = $this->correctAnswerText($options);
+            }
+
+            $question->update($questionData);
+
+            if (isset($validated['edital_ids'])) {
+                $question->editais()->sync($validated['edital_ids']);
+            }
+
+            if ($options !== null) {
+                $this->syncOptions($question, $options);
+            }
+        });
+
+        return response()->json($question->refresh()->load('options', 'editais'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function validateQuestionData(Request $request, bool $creating): array
+    {
+        $required = $creating ? 'required' : 'sometimes';
+
+        return $request->validate([
+            'question' => [$required, 'string'],
+            'answer' => ['sometimes', 'nullable', 'string'],
+            'topic' => [$required, 'string', 'max:255'],
+            'subject' => [$required, 'string', 'max:255'],
+            'explanation' => [$required, 'string'],
+            'options' => [$required, 'array', 'min:2', 'max:10'],
+            'options.*.id' => ['sometimes', 'nullable', 'integer'],
+            'options.*.text' => ['required', 'string'],
+            'options.*.is_correct' => ['required', 'boolean'],
+            'edital_ids' => [$required, 'array', 'min:1'],
+            'edital_ids.*' => ['integer', 'exists:editais,id'],
+        ]);
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $options
+     * @return array<int, array{id?: int|null, text: string, is_correct: bool}>
+     */
+    private function normalizeOptions(array $options): array
+    {
+        return array_map(function (array $option) {
+            $normalized = [
+                'text' => trim((string) $option['text']),
+                'is_correct' => (bool) $option['is_correct'],
+            ];
+
+            if (isset($option['id'])) {
+                $normalized['id'] = (int) $option['id'];
+            }
+
+            return $normalized;
+        }, $options);
+    }
+
+    /**
+     * @param array<string, mixed> $validated
+     * @return array<string, mixed>
+     */
+    private function questionFields(array $validated): array
+    {
+        $fields = $validated;
+        unset($fields['options'], $fields['edital_ids'], $fields['answer']);
+
+        foreach (['question', 'topic', 'subject', 'explanation'] as $field) {
+            if (isset($fields[$field])) {
+                $fields[$field] = trim((string) $fields[$field]);
             }
         }
 
-        return response()->json($question->load('options', 'editais'));
+        return $fields;
+    }
+
+    /**
+     * @param array<int, array{id?: int|null, text: string, is_correct: bool}> $options
+     */
+    private function assertExactlyOneCorrectOption(array $options): void
+    {
+        $correctCount = count(array_filter($options, fn (array $option) => $option['is_correct']));
+
+        if ($correctCount !== 1) {
+            throw ValidationException::withMessages([
+                'options' => ['Informe exatamente uma alternativa correta.'],
+            ]);
+        }
+    }
+
+    /**
+     * @param array<int, array{id?: int|null, text: string, is_correct: bool}> $options
+     */
+    private function correctAnswerText(array $options): string
+    {
+        foreach ($options as $option) {
+            if ($option['is_correct']) {
+                return $option['text'];
+            }
+        }
+
+        throw ValidationException::withMessages([
+            'options' => ['Informe exatamente uma alternativa correta.'],
+        ]);
+    }
+
+    /**
+     * Atualiza as alternativas preservando os IDs enviados pelo admin.
+     * Assim simulados em andamento não perdem a referência às alternativas antigas.
+     *
+     * @param array<int, array{id?: int|null, text: string, is_correct: bool}> $options
+     */
+    private function syncOptions(Question $question, array $options): void
+    {
+        $existing = $question->options()->get()->keyBy('id');
+        $incomingIds = [];
+
+        foreach ($options as $option) {
+            if (! isset($option['id'])) {
+                continue;
+            }
+
+            $optionId = $option['id'];
+
+            if (isset($incomingIds[$optionId])) {
+                throw ValidationException::withMessages([
+                    'options' => ['A mesma alternativa foi enviada mais de uma vez.'],
+                ]);
+            }
+
+            $incomingIds[$optionId] = true;
+
+            if (! $existing->has($optionId)) {
+                throw ValidationException::withMessages([
+                    'options' => ['Uma alternativa enviada não pertence a esta questão.'],
+                ]);
+            }
+        }
+
+        $keptIds = [];
+
+        foreach ($options as $option) {
+            if (isset($option['id'])) {
+                $existing->get($option['id'])->update([
+                    'text' => $option['text'],
+                    'is_correct' => $option['is_correct'],
+                ]);
+                $keptIds[] = $option['id'];
+                continue;
+            }
+
+            $created = $question->options()->create([
+                'text' => $option['text'],
+                'is_correct' => $option['is_correct'],
+            ]);
+            $keptIds[] = $created->id;
+        }
+
+        $question->options()->whereNotIn('id', $keptIds)->delete();
     }
 
     /**

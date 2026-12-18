@@ -13,10 +13,11 @@ class Edital extends Model
 
     protected $fillable = [
         'title',
+        'description',
     ];
 
     public function questions()
     {
         return $this->belongsToMany(Question::class, 'edital_question');
     }
-} 
+}
