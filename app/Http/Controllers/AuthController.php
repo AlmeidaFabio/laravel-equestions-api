@@ -97,10 +97,7 @@ class AuthController extends Controller
             ]);
         }
 
-        // Revoga tokens antigos (opcional)
-        $user->tokens()->delete();
-
-        // Cria um novo token Sanctum
+        // Cria um novo token sem invalidar sessões abertas em outros navegadores/dispositivos.
         $token = $user->createToken('api-token')->plainTextToken;
 
         return response()->json([

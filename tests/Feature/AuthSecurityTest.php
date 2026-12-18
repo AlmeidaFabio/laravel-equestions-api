@@ -76,6 +76,33 @@ class AuthSecurityTest extends TestCase
         $this->withToken($token)->getJson('/api/quizzes')->assertUnauthorized();
     }
 
+    public function test_logging_in_again_does_not_revoke_other_sessions(): void
+    {
+        $user = $this->makeUser();
+        $credentials = [
+            'email' => $user->email,
+            'password' => 'password123',
+        ];
+
+        $firstToken = $this->postJson('/api/auth/login', $credentials)
+            ->assertOk()
+            ->json('token');
+
+        $this->withToken($firstToken)->getJson('/api/quizzes')->assertOk();
+        $this->app['auth']->forgetGuards();
+
+        $secondToken = $this->postJson('/api/auth/login', $credentials)
+            ->assertOk()
+            ->json('token');
+
+        $this->assertDatabaseCount('personal_access_tokens', 2);
+
+        $this->app['auth']->forgetGuards();
+        $this->withToken($firstToken)->getJson('/api/quizzes')->assertOk();
+        $this->app['auth']->forgetGuards();
+        $this->withToken($secondToken)->getJson('/api/quizzes')->assertOk();
+    }
+
     public function test_command_revokes_all_tokens(): void
     {
         $user = $this->makeUser();
