@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\Edital;
 use App\Models\Question;
+use App\Models\Subject;
+use App\Support\TaxonomyNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
@@ -98,12 +100,13 @@ class AdminQuestionImportController extends Controller
                 ], $questionData['options']);
 
                 $correct = collect($options)->firstWhere('is_correct', true);
+                $taxonomy = $analysis['question_taxonomy'][$index];
 
                 $question = Question::create([
                     'question' => trim((string) $questionData['question']),
                     'answer' => $correct['text'],
-                    'subject' => trim((string) $questionData['subject']),
-                    'topic' => trim((string) $questionData['topic']),
+                    'subject' => $taxonomy['subject'],
+                    'topic' => $taxonomy['topic'],
                     'explanation' => trim((string) $questionData['explanation']),
                 ]);
 
@@ -195,6 +198,11 @@ class AdminQuestionImportController extends Controller
 
         $fileQuestionKeys = [];
         $questionErrorIndexes = [];
+        $questionTaxonomy = [];
+        $subjectsByKey = Subject::with('topics')
+            ->get()
+            ->keyBy('normalized_name')
+            ->all();
 
         foreach ($questions as $index => $questionData) {
             $questionText = trim((string) $questionData['question']);
@@ -271,7 +279,40 @@ class AdminQuestionImportController extends Controller
                     'question' => $questionText,
                     'reason' => 'Já existe uma questão com este enunciado.',
                 ];
+                continue;
             }
+
+            $subject = $subjectsByKey[TaxonomyNormalizer::key((string) $questionData['subject'])] ?? null;
+
+            if (! $subject) {
+                $errors[] = [
+                    'index' => $index,
+                    'field' => "questions.{$index}.subject",
+                    'message' => "O assunto \"{$questionData['subject']}\" não está cadastrado. Cadastre-o na área de assuntos antes de importar.",
+                ];
+                $questionErrorIndexes[$index] = true;
+                continue;
+            }
+
+            $topic = $subject->topics->firstWhere(
+                'normalized_name',
+                TaxonomyNormalizer::key((string) $questionData['topic'])
+            );
+
+            if (! $topic) {
+                $errors[] = [
+                    'index' => $index,
+                    'field' => "questions.{$index}.topic",
+                    'message' => "O tópico \"{$questionData['topic']}\" não está cadastrado no assunto \"{$subject->name}\".",
+                ];
+                $questionErrorIndexes[$index] = true;
+                continue;
+            }
+
+            $questionTaxonomy[$index] = [
+                'subject' => $subject->name,
+                'topic' => $topic->name,
+            ];
         }
 
         $questionsToImport = count($questions) - count($skipped) - count($questionErrorIndexes);
@@ -281,6 +322,7 @@ class AdminQuestionImportController extends Controller
             'errors' => $errors,
             'skipped' => $skipped,
             'new_editais' => $newEditais,
+            'question_taxonomy' => $questionTaxonomy,
             'summary' => [
                 'questions_in_file' => count($questions),
                 'questions_to_import' => max(0, $questionsToImport),

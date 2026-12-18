@@ -8,6 +8,8 @@ use App\Http\Controllers\EditalController;
 use App\Http\Controllers\QuizController;
 use App\Http\Controllers\AdminQuestionController;
 use App\Http\Controllers\AdminQuestionImportController;
+use App\Http\Controllers\AdminUserController;
+use App\Http\Controllers\AdminTaxonomyController;
 
 // Rotas públicas da API
 Route::post('/auth/register', [AuthController::class, 'register'])->middleware('throttle:6,1');
@@ -57,12 +59,30 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::middleware('role:admin,moderator')->prefix('admin')->group(function () {
         Route::get('questions', [AdminQuestionController::class, 'index']);
         Route::get('questions/{question}', [AdminQuestionController::class, 'show']);
+        Route::get('taxonomy', [AdminTaxonomyController::class, 'index']);
     });
 
     // Importação em lote: somente administradores.
     Route::middleware('role:admin')->prefix('admin/questions/import')->group(function () {
         Route::post('preview', [AdminQuestionImportController::class, 'preview']);
         Route::post('/', [AdminQuestionImportController::class, 'import']);
+    });
+
+    // Gerenciamento de usuários e papéis: somente administradores.
+    Route::middleware('role:admin')->prefix('admin/users')->group(function () {
+        Route::get('/', [AdminUserController::class, 'index']);
+        Route::put('{user}/role', [AdminUserController::class, 'updateRole']);
+        Route::delete('{user}', [AdminUserController::class, 'destroy']);
+    });
+
+    // Catálogo de assuntos e tópicos: leitura para conteúdo, escrita somente para admin.
+    Route::middleware('role:admin')->prefix('admin')->group(function () {
+        Route::post('subjects', [AdminTaxonomyController::class, 'storeSubject']);
+        Route::put('subjects/{subject}', [AdminTaxonomyController::class, 'updateSubject']);
+        Route::delete('subjects/{subject}', [AdminTaxonomyController::class, 'destroySubject']);
+        Route::post('subjects/{subject}/topics', [AdminTaxonomyController::class, 'storeTopic']);
+        Route::put('topics/{topic}', [AdminTaxonomyController::class, 'updateTopic']);
+        Route::delete('topics/{topic}', [AdminTaxonomyController::class, 'destroyTopic']);
     });
 });
 

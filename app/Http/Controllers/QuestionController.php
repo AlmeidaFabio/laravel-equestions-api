@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Question;
+use App\Support\TaxonomyResolver;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -44,6 +45,10 @@ class QuestionController extends Controller
         $validated = $this->validateQuestionData($request, true);
         $options = $this->normalizeOptions($validated['options']);
         $this->assertExactlyOneCorrectOption($options);
+        [$validated['subject'], $validated['topic']] = TaxonomyResolver::resolve(
+            $validated['subject'],
+            $validated['topic']
+        );
 
         $question = DB::transaction(function () use ($validated, $options) {
             $questionData = $this->questionFields($validated);
@@ -93,6 +98,13 @@ class QuestionController extends Controller
 
         if ($options !== null) {
             $this->assertExactlyOneCorrectOption($options);
+        }
+
+        if (array_key_exists('subject', $validated) || array_key_exists('topic', $validated)) {
+            [$validated['subject'], $validated['topic']] = TaxonomyResolver::resolve(
+                $validated['subject'] ?? $question->subject,
+                $validated['topic'] ?? $question->topic
+            );
         }
 
         DB::transaction(function () use ($question, $validated, $options) {

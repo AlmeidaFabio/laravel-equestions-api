@@ -4,7 +4,9 @@ namespace Tests\Feature;
 
 use App\Models\Edital;
 use App\Models\Question;
+use App\Models\Subject;
 use App\Models\User;
+use App\Support\TaxonomyNormalizer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Sanctum\Sanctum;
@@ -13,6 +15,29 @@ use Tests\TestCase;
 class AdminContentTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->makeTaxonomy('Assunto', 'Tópico');
+        $this->makeTaxonomy('Assunto Importado', 'Tópico Importado');
+    }
+
+    private function makeTaxonomy(string $subjectName, string $topicName): Subject
+    {
+        $subject = Subject::create([
+            'name' => $subjectName,
+            'normalized_name' => TaxonomyNormalizer::key($subjectName),
+        ]);
+
+        $subject->topics()->create([
+            'name' => $topicName,
+            'normalized_name' => TaxonomyNormalizer::key($topicName),
+        ]);
+
+        return $subject;
+    }
 
     private function makeUser(string $role = 'user'): User
     {

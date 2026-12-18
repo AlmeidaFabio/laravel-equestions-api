@@ -6,6 +6,9 @@ use Illuminate\Database\Seeder;
 use App\Models\Question;
 use App\Models\Option;
 use App\Models\Edital;
+use App\Models\Subject;
+use App\Models\Topic;
+use App\Support\TaxonomyNormalizer;
 
 class QuestionSeeder extends Seeder
 {
@@ -72,6 +75,24 @@ class QuestionSeeder extends Seeder
                 $skippedCount++;
                 continue;
             }
+
+            $subjectName = TaxonomyNormalizer::clean((string) $questionData['subject']);
+            $subject = Subject::firstOrCreate(
+                ['normalized_name' => TaxonomyNormalizer::key($subjectName)],
+                ['name' => $subjectName]
+            );
+
+            $topicName = TaxonomyNormalizer::clean((string) $questionData['topic']);
+            $topic = Topic::firstOrCreate(
+                [
+                    'subject_id' => $subject->id,
+                    'normalized_name' => TaxonomyNormalizer::key($topicName),
+                ],
+                ['name' => $topicName]
+            );
+
+            $questionData['subject'] = $subject->name;
+            $questionData['topic'] = $topic->name;
 
             $question = Question::create($questionData);
             $createdCount++;
