@@ -148,39 +148,66 @@ class AdminTaxonomyTest extends TestCase
         $this->assertDatabaseHas('topics', ['id' => $topic->id, 'name' => 'Tópico']);
     }
 
-    public function test_import_requires_subjects_and_topics_from_the_catalog(): void
+    public function test_import_auto_creates_missing_subjects_and_topics(): void
     {
         Sanctum::actingAs($this->makeAdmin());
-        $subject = $this->makeSubject('Saúde');
-        $this->makeQuestion($subject);
         $edital = Edital::create(['title' => 'Edital de Importação']);
+
+        $makeQuestion = fn (string $question, string $subject, string $topic) => [
+            'question' => $question,
+            'subject' => $subject,
+            'topic' => $topic,
+            'explanation' => 'Explicação.',
+            'options' => [
+                ['text' => 'Certa', 'is_correct' => true],
+                ['text' => 'Errada', 'is_correct' => false],
+            ],
+            'editais' => [$edital->title],
+        ];
 
         $payload = [
             'version' => 1,
-            'questions' => [[
-                'question' => 'Questão importada sem assunto cadastrado?',
-                'subject' => 'Assunto Inexistente',
-                'topic' => 'Tópico',
-                'explanation' => 'Explicação.',
-                'options' => [
-                    ['text' => 'Certa', 'is_correct' => true],
-                    ['text' => 'Errada', 'is_correct' => false],
-                ],
-                'editais' => [$edital->title],
-            ]],
+            'questions' => [
+                $makeQuestion('Primeira questão com assunto novo?', 'CONHECIMENTOS BANCÁRIOS', 'Sistema Financeiro Nacional'),
+                $makeQuestion('Segunda questão com variante de grafia?', 'Conhecimentos Bancarios', 'SISTEMA FINANCEIRO NACIONAL'),
+                $makeQuestion('Terceira questão com outro tópico?', 'CONHECIMENTOS BANCÁRIOS', 'Crédito e financiamento'),
+            ],
         ];
 
         $this->postJson('/api/admin/questions/import/preview', $payload)
-            ->assertUnprocessable()
-            ->assertJsonPath('valid', false)
-            ->assertJsonPath('errors.0.field', 'questions.0.subject');
-
-        $payload['questions'][0]['subject'] = 'Saúde';
-        $this->postJson('/api/admin/questions/import/preview', $payload)
             ->assertOk()
             ->assertJsonPath('valid', true)
-            ->assertJsonPath('summary.questions_to_import', 1);
+            ->assertJsonPath('summary.questions_to_import', 3)
+            ->assertJsonPath('summary.subjects_to_create', 1)
+            ->assertJsonPath('summary.topics_to_create', 2)
+            ->assertJsonPath('subjects_to_create.0.name', 'CONHECIMENTOS BANCÁRIOS');
 
-        $this->assertDatabaseCount('questions', 1);
+        $this->assertDatabaseCount('subjects', 0);
+        $this->assertDatabaseCount('topics', 0);
+        $this->assertDatabaseCount('questions', 0);
+
+        $this->postJson('/api/admin/questions/import', $payload)
+            ->assertOk()
+            ->assertJsonPath('valid', true)
+            ->assertJsonPath('summary.questions_imported', 3)
+            ->assertJsonPath('summary.subjects_created', 1)
+            ->assertJsonPath('summary.topics_created', 2);
+
+        $this->assertDatabaseCount('subjects', 1);
+        $this->assertDatabaseCount('topics', 2);
+        $this->assertDatabaseHas('subjects', [
+            'name' => 'CONHECIMENTOS BANCÁRIOS',
+            'normalized_name' => 'conhecimentos bancarios',
+        ]);
+        $this->assertDatabaseHas('questions', [
+            'question' => 'Primeira questão com assunto novo?',
+            'subject' => 'CONHECIMENTOS BANCÁRIOS',
+            'topic' => 'Sistema Financeiro Nacional',
+        ]);
+        $this->assertDatabaseHas('questions', [
+            'question' => 'Terceira questão com outro tópico?',
+            'subject' => 'CONHECIMENTOS BANCÁRIOS',
+            'topic' => 'Crédito e financiamento',
+        ]);
     }
 }

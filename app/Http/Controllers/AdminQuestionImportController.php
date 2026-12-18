@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Edital;
 use App\Models\Question;
 use App\Models\Subject;
+use App\Models\Topic;
 use App\Support\TaxonomyNormalizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -51,11 +52,14 @@ class AdminQuestionImportController extends Controller
                 'errors' => $this->flattenValidationErrors($validator->errors()->toArray()),
                 'skipped' => [],
                 'editais_to_create' => [],
+                'subjects_to_create' => [],
                 'summary' => [
                     'questions_in_file' => is_array($request->input('questions')) ? count($request->input('questions')) : 0,
                     'questions_to_import' => 0,
                     'questions_skipped' => 0,
                     'editais_to_create' => 0,
+                    'subjects_to_create' => 0,
+                    'topics_to_create' => 0,
                 ],
             ], 422);
         }
@@ -84,6 +88,43 @@ class AdminQuestionImportController extends Controller
                         : null,
                 ]);
                 $editalIdsByKey[$key] = $edital->id;
+            }
+
+            $subjectIdsByKey = Subject::all()
+                ->mapWithKeys(fn (Subject $subject) => [$subject->normalized_name => $subject->id])
+                ->all();
+            $topicsCreated = 0;
+
+            foreach ($analysis['new_subjects'] as $key => $subjectData) {
+                $newSubject = Subject::create([
+                    'name' => $subjectData['name'],
+                    'normalized_name' => $key,
+                ]);
+                $subjectIdsByKey[$key] = $newSubject->id;
+
+                foreach ($subjectData['topics'] as $topicKey => $topicName) {
+                    $newSubject->topics()->create([
+                        'name' => $topicName,
+                        'normalized_name' => $topicKey,
+                    ]);
+                    $topicsCreated++;
+                }
+            }
+
+            foreach ($analysis['new_topics'] as $subjectKey => $topics) {
+                $subjectId = $subjectIdsByKey[$subjectKey] ?? null;
+
+                if ($subjectId === null) {
+                    continue;
+                }
+
+                foreach ($topics as $topicKey => $topicName) {
+                    Topic::firstOrCreate(
+                        ['subject_id' => $subjectId, 'normalized_name' => $topicKey],
+                        ['name' => $topicName]
+                    );
+                    $topicsCreated++;
+                }
             }
 
             $skipped = array_fill_keys(array_column($analysis['skipped'], 'index'), true);
@@ -126,6 +167,8 @@ class AdminQuestionImportController extends Controller
             return [
                 'questions_imported' => $imported,
                 'editais_created' => count($analysis['new_editais']),
+                'subjects_created' => count($analysis['new_subjects']),
+                'topics_created' => $topicsCreated,
             ];
         });
 
@@ -138,6 +181,7 @@ class AdminQuestionImportController extends Controller
             'errors' => [],
             'skipped' => $analysis['skipped'],
             'editais_to_create' => array_values($analysis['new_editais']),
+            'subjects_to_create' => $this->subjectsToCreatePayload($analysis),
         ]);
     }
 
@@ -199,6 +243,8 @@ class AdminQuestionImportController extends Controller
         $fileQuestionKeys = [];
         $questionErrorIndexes = [];
         $questionTaxonomy = [];
+        $newSubjects = [];
+        $newTopics = [];
         $subjectsByKey = Subject::with('topics')
             ->get()
             ->keyBy('normalized_name')
@@ -282,36 +328,59 @@ class AdminQuestionImportController extends Controller
                 continue;
             }
 
-            $subject = $subjectsByKey[TaxonomyNormalizer::key((string) $questionData['subject'])] ?? null;
+            $subjectKey = TaxonomyNormalizer::key((string) $questionData['subject']);
+            $subjectName = TaxonomyNormalizer::clean((string) $questionData['subject']);
+            $subject = $subjectsByKey[$subjectKey] ?? null;
 
-            if (! $subject) {
+            if ($subjectName === '') {
                 $errors[] = [
                     'index' => $index,
                     'field' => "questions.{$index}.subject",
-                    'message' => "O assunto \"{$questionData['subject']}\" não está cadastrado. Cadastre-o na área de assuntos antes de importar.",
+                    'message' => 'Informe o assunto da questão.',
                 ];
                 $questionErrorIndexes[$index] = true;
                 continue;
             }
 
-            $topic = $subject->topics->firstWhere(
-                'normalized_name',
-                TaxonomyNormalizer::key((string) $questionData['topic'])
-            );
+            $topicKey = TaxonomyNormalizer::key((string) $questionData['topic']);
+            $topicName = TaxonomyNormalizer::clean((string) $questionData['topic']);
 
-            if (! $topic) {
+            if ($topicName === '') {
                 $errors[] = [
                     'index' => $index,
                     'field' => "questions.{$index}.topic",
-                    'message' => "O tópico \"{$questionData['topic']}\" não está cadastrado no assunto \"{$subject->name}\".",
+                    'message' => 'Informe o tópico da questão.',
                 ];
                 $questionErrorIndexes[$index] = true;
                 continue;
             }
 
+            if ($subject) {
+                $resolvedSubjectName = $subject->name;
+                $topic = $subject->topics->firstWhere('normalized_name', $topicKey);
+
+                if ($topic) {
+                    $resolvedTopicName = $topic->name;
+                } else {
+                    $newTopics[$subjectKey][$topicKey] ??= $topicName;
+                    $resolvedTopicName = $newTopics[$subjectKey][$topicKey];
+                }
+            } else {
+                if (! isset($newSubjects[$subjectKey])) {
+                    $newSubjects[$subjectKey] = [
+                        'name' => $subjectName,
+                        'topics' => [],
+                    ];
+                }
+
+                $resolvedSubjectName = $newSubjects[$subjectKey]['name'];
+                $newSubjects[$subjectKey]['topics'][$topicKey] ??= $topicName;
+                $resolvedTopicName = $newSubjects[$subjectKey]['topics'][$topicKey];
+            }
+
             $questionTaxonomy[$index] = [
-                'subject' => $subject->name,
-                'topic' => $topic->name,
+                'subject' => $resolvedSubjectName,
+                'topic' => $resolvedTopicName,
             ];
         }
 
@@ -322,12 +391,19 @@ class AdminQuestionImportController extends Controller
             'errors' => $errors,
             'skipped' => $skipped,
             'new_editais' => $newEditais,
+            'new_subjects' => $newSubjects,
+            'new_topics' => $newTopics,
             'question_taxonomy' => $questionTaxonomy,
             'summary' => [
                 'questions_in_file' => count($questions),
                 'questions_to_import' => max(0, $questionsToImport),
                 'questions_skipped' => count($skipped),
                 'editais_to_create' => count($newEditais),
+                'subjects_to_create' => count($newSubjects),
+                'topics_to_create' => array_sum(array_map(
+                    fn (array $subject) => count($subject['topics']),
+                    $newSubjects
+                )) + array_sum(array_map('count', $newTopics)),
             ],
         ];
     }
@@ -345,7 +421,37 @@ class AdminQuestionImportController extends Controller
             'errors' => $analysis['errors'],
             'skipped' => $analysis['skipped'],
             'editais_to_create' => array_values($analysis['new_editais']),
+            'subjects_to_create' => $this->subjectsToCreatePayload($analysis),
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $analysis
+     * @return array<int, array{name: string, topics: array<int, string>}>
+     */
+    private function subjectsToCreatePayload(array $analysis): array
+    {
+        $subjects = [];
+
+        foreach ($analysis['new_subjects'] as $subjectData) {
+            $subjects[] = [
+                'name' => $subjectData['name'],
+                'topics' => array_values($subjectData['topics']),
+            ];
+        }
+
+        foreach ($analysis['new_topics'] as $subjectKey => $topics) {
+            $subjectName = Subject::where('normalized_name', $subjectKey)->value('name');
+
+            if ($subjectName) {
+                $subjects[] = [
+                    'name' => $subjectName,
+                    'topics' => array_values($topics),
+                ];
+            }
+        }
+
+        return $subjects;
     }
 
     /**
