@@ -58,6 +58,7 @@ Route::middleware('auth:sanctum')->group(function () {
     // Área administrativa: leitura completa das questões (inclui gabarito e explicação).
     Route::middleware('role:admin,moderator')->prefix('admin')->group(function () {
         Route::get('questions', [AdminQuestionController::class, 'index']);
+        Route::post('questions/bulk', [AdminQuestionController::class, 'bulkUpdate']);
         Route::get('questions/{question}', [AdminQuestionController::class, 'show']);
         Route::get('taxonomy', [AdminTaxonomyController::class, 'index']);
     });

@@ -207,6 +207,92 @@ class AdminContentTest extends TestCase
         ]))->assertForbidden();
     }
 
+    public function test_admin_can_bulk_add_replace_and_remove_editais(): void
+    {
+        Sanctum::actingAs($this->makeUser('admin'));
+        $editalA = $this->makeEdital('Edital A');
+        $editalB = $this->makeEdital('Edital B');
+        $editalC = $this->makeEdital('Edital C');
+        [$questionA] = $this->makeQuestion($editalA, 'Questão A');
+        [$questionB] = $this->makeQuestion($editalA, 'Questão B');
+
+        $this->postJson('/api/admin/questions/bulk', [
+            'question_ids' => [$questionA->id, $questionB->id],
+            'edital_action' => 'add',
+            'edital_ids' => [$editalB->id],
+        ])->assertOk()
+            ->assertJsonPath('updated', 2)
+            ->assertJsonPath('edital_action', 'add');
+
+        $this->assertDatabaseHas('edital_question', ['question_id' => $questionA->id, 'edital_id' => $editalB->id]);
+        $this->assertDatabaseHas('edital_question', ['question_id' => $questionB->id, 'edital_id' => $editalB->id]);
+        $this->assertDatabaseCount('edital_question', 4);
+
+        $this->postJson('/api/admin/questions/bulk', [
+            'question_ids' => [$questionA->id],
+            'edital_action' => 'replace',
+            'edital_ids' => [$editalC->id],
+        ])->assertOk()
+            ->assertJsonPath('updated', 1);
+
+        $this->assertDatabaseHas('edital_question', ['question_id' => $questionA->id, 'edital_id' => $editalC->id]);
+        $this->assertDatabaseMissing('edital_question', ['question_id' => $questionA->id, 'edital_id' => $editalA->id]);
+        $this->assertDatabaseMissing('edital_question', ['question_id' => $questionA->id, 'edital_id' => $editalB->id]);
+
+        $this->postJson('/api/admin/questions/bulk', [
+            'question_ids' => [$questionB->id],
+            'edital_action' => 'remove',
+            'edital_ids' => [$editalB->id],
+        ])->assertOk()
+            ->assertJsonPath('updated', 1);
+
+        $this->assertDatabaseMissing('edital_question', ['question_id' => $questionB->id, 'edital_id' => $editalB->id]);
+        $this->assertDatabaseHas('edital_question', ['question_id' => $questionB->id, 'edital_id' => $editalA->id]);
+
+        $this->postJson('/api/admin/questions/bulk', [
+            'question_ids' => [$questionB->id],
+            'edital_action' => 'remove',
+            'edital_ids' => [$editalA->id],
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors('edital_ids');
+
+        $this->assertDatabaseHas('edital_question', ['question_id' => $questionB->id, 'edital_id' => $editalA->id]);
+    }
+
+    public function test_bulk_edit_can_target_filtered_questions_and_is_allowed_for_moderators(): void
+    {
+        $moderator = $this->makeUser('moderator');
+        $editalA = $this->makeEdital('Edital A');
+        $editalB = $this->makeEdital('Edital B');
+        [$matching] = $this->makeQuestion($editalA, 'Correspondente');
+        [$other] = $this->makeQuestion($editalA, 'Outra');
+        $other->update(['subject' => 'Assunto Importado', 'topic' => 'Tópico Importado']);
+        Sanctum::actingAs($moderator);
+
+        $filters = ['subject' => 'Assunto Importado'];
+
+        $this->postJson('/api/admin/questions/bulk', [
+            'all_filtered' => true,
+            'filters' => $filters,
+            'edital_action' => 'add',
+            'edital_ids' => [$editalB->id],
+        ])->assertOk()
+            ->assertJsonPath('updated', 1);
+
+        $this->assertDatabaseHas('edital_question', ['question_id' => $other->id, 'edital_id' => $editalB->id]);
+        $this->assertDatabaseMissing('edital_question', ['question_id' => $matching->id, 'edital_id' => $editalB->id]);
+
+        Sanctum::actingAs($this->makeUser('user'));
+
+        $this->postJson('/api/admin/questions/bulk', [
+            'question_ids' => [$other->id],
+            'edital_action' => 'replace',
+            'edital_ids' => [$editalA->id],
+        ])->assertForbidden();
+
+        $this->assertDatabaseHas('edital_question', ['question_id' => $other->id, 'edital_id' => $editalB->id]);
+    }
+
     public function test_admin_can_manage_editais_with_description_and_question_count(): void
     {
         Sanctum::actingAs($this->makeUser('admin'));
